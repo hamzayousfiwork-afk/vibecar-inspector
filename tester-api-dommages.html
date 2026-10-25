@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test API Détection de Dommages</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 600px;
+            width: 100%;
+            padding: 40px;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+            text-align: center;
+        }
+        .subtitle {
+            color: #666;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        .form-group {
+            margin-bottom: 25px;
+        }
+        label {
+            display: block;
+            color: #333;
+            font-weight: 600;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 14px;
+            font-family: 'Courier New', monospace;
+            transition: border-color 0.3s;
+        }
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        .file-upload {
+            border: 3px dashed #e0e0e0;
+            border-radius: 10px;
+            padding: 40px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #f9f9f9;
+        }
+        .file-upload:hover {
+            border-color: #667eea;
+            background: #f0f2ff;
+        }
+        .file-upload.dragover {
+            border-color: #667eea;
+            background: #f0f2ff;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .file-upload-icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+        .file-upload-text {
+            color: #666;
+            font-size: 14px;
+        }
+        .file-name {
+            margin-top: 10px;
+            color: #667eea;
+            font-weight: 600;
+            font-size: 14px;
+            word-break: break-all;
+        }
+        .preview {
+            margin-top: 15px;
+            text-align: center;
+        }
+        .preview img {
+            max-width: 100%;
+            max-height: 200px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 10px;
+            display: none;
+        }
+        .result.show {
+            display: block;
+        }
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        .status {
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 13px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .result-body {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .loading {
+            text-align: center;
+            color: #667eea;
+            margin-top: 20px;
+            display: none;
+        }
+        .loading.show {
+            display: block;
+        }
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .help {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 13px;
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Test API Détection de Dommages</h1>
+        <p class="subtitle">Méthode la plus simple pour débutant</p>
+        
+        <div class="help">
+            <strong>Astuce :</strong> Si tu reçois une erreur "field required", change le nom du champ ci-dessous (essaye : file, photo, imageFile)
+        </div>
+        
+        <form id="testForm">
+            <div class="form-group">
+                <label for="apiUrl">URL de ton API</label>
+                <input type="text" id="apiUrl" value="http://localhost:8000/detect" placeholder="http://localhost:8000/detect">
+            </div>
+            
+            <div class="form-group">
+                <label for="fieldName">Nom du champ pour l'image</label>
+                <input type="text" id="fieldName" value="image" placeholder="image, file, photo...">
+            </div>
+            
+            <div class="form-group">
+                <label>Sélectionne ton image</label>
+                <div class="file-upload" id="fileUpload">
+                    <input type="file" id="imageFile" accept="image/*" required>
+                    <div class="file-upload-icon">📁</div>
+                    <div class="file-upload-text">Clique ici ou glisse-dépose ton image</div>
+                    <div class="file-name" id="fileName"></div>
+                </div>
+                <div class="preview" id="preview"></div>
+            </div>
+            
+            <button type="submit" id="submitBtn">🚀 Tester l'API</button>
+        </form>
+        
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <div>Envoi en cours...</div>
+        </div>
+        
+        <div class="result" id="result">
+            <div class="result-header">
+                <strong>Réponse de l'API</strong>
+                <span class="status" id="status"></span>
+            </div>
+            <div class="result-body" id="resultBody"></div>
+        </div>
+    </div>
+
+    <script>
+        const fileUpload = document.getElementById('fileUpload');
+        const fileInput = document.getElementById('imageFile');
+        const fileName = document.getElementById('fileName');
+        const preview = document.getElementById('preview');
+        const form = document.getElementById('testForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const loading = document.getElementById('loading');
+        const result = document.getElementById('result');
+        const statusEl = document.getElementById('status');
+        const resultBody = document.getElementById('resultBody');
+        
+        // Click sur zone upload
+        fileUpload.addEventListener('click', () => {
+            fileInput.click();
+        });
+        
+        // Afficher nom et aperçu
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                fileName.textContent = '✓ ' + file.name;
+                
+                // Aperçu image
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    preview.innerHTML = '<img src="' + e.target.result + '" alt="Aperçu">';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+        
+        // Drag & Drop
+        fileUpload.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            fileUpload.classList.add('dragover');
+        });
+        
+        fileUpload.addEventListener('dragleave', () => {
+            fileUpload.classList.remove('dragover');
+        });
+        
+        fileUpload.addEventListener('drop', (e) => {
+            e.preventDefault();
+            fileUpload.classList.remove('dragover');
+            
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                fileInput.files = e.dataTransfer.files;
+                fileName.textContent = '✓ ' + file.name;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    preview.innerHTML = '<img src="' + e.target.result + '" alt="Aperçu">';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+        
+        // Soumission formulaire
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const apiUrl = document.getElementById('apiUrl').value;
+            const fieldName = document.getElementById('fieldName').value;
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Sélectionne une image d\'abord !');
+                return;
+            }
+            
+            // Masquer résultat précédent
+            result.classList.remove('show');
+            loading.classList.add('show');
+            submitBtn.disabled = true;
+            
+            try {
+                const formData = new FormData();
+                formData.append(fieldName, file);
+                
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const status = response.status;
+                let data;
+                
+                const contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    data = await response.json();
+                    resultBody.textContent = JSON.stringify(data, null, 2);
+                } else {
+                    data = await response.text();
+                    resultBody.textContent = data;
+                }
+                
+                // Afficher statut
+                statusEl.textContent = status + ' ' + response.statusText;
+                if (status >= 200 && status < 300) {
+                    statusEl.className = 'status success';
+                } else {
+                    statusEl.className = 'status error';
+                }
+                
+                result.classList.add('show');
+            } catch (error) {
+                statusEl.textContent = 'ERREUR';
+                statusEl.className = 'status error';
+                resultBody.textContent = 'Erreur de connexion :\n\n' + error.message + '\n\nVérifie que ton API tourne bien sur ' + apiUrl;
+                result.classList.add('show');
+            } finally {
+                loading.classList.remove('show');
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

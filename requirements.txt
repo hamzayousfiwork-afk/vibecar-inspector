@@ -1,0 +1,37 @@
+# ============================================================
+#  Requirements - DL / Computer Vision anomaly detection stack
+#  Python >= 3.13   |   Windows / macOS / Linux
+#
+#  INSTALL NOTE (GPU):
+#  PyPI `torch` is CPU-only. Install the CUDA build FIRST,
+#  then the rest:
+#    .venv\Scripts\python -m pip install \
+#      torch torchvision --index-url https://download.pytorch.org/whl/cu126
+#    .venv\Scripts\python -m pip install -r requirements.txt
+#
+#  cu126 (CUDA 12.6) keeps support for Maxwell/Pascal GPUs
+#  (sm_60/61, e.g. GTX 10-series). cu128+/cu130 builds dropped
+#  those architectures. On Apple Silicon, torch auto-uses MPS.
+# ============================================================
+
+# ---- Web UI -------------------------------------------------
+streamlit>=1.41
+
+# ---- Image processing (openCV headless: no GUI deps) ---------
+opencv-python-headless>=4.10
+pillow>=11.0
+scikit-image>=0.25
+
+# ---- Deep learning frameworks (keep torch & torchvision
+#      paired on the same release train) -----------------------
+torch>=2.6
+torchvision>=0.21
+
+# ---- NLP / encoder backbones (CLIP, DINO, etc.) --------------
+transformers>=4.50
+
+# ---- YOLO instance segmentation (Ultralytics) ----------------
+ultralytics>=8.3
+
+# ---- PDF report generation -----------------------------------
+reportlab>=4.2
