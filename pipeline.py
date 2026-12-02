@@ -38,18 +38,9 @@ except Exception:
             from transformers import AutoFeatureExtractor as AutoImageProcessor
             from transformers import AutoModel
         except Exception:
-            from transformers.models.auto.processing_auto import AutoProcessor as AutoImageProcessor
-            from transformers import AutoModel
-except ImportError:
-    try:
-        from transformers import AutoModel
-        from transformers.models.auto.processing_auto import AutoImageProcessor
-    except ImportError:
-        try:
-            from transformers import ViTImageProcessor as AutoImageProcessor
-            from transformers import AutoModel
-        except ImportError:
-            from transformers import AutoFeatureExtractor as AutoImageProcessor
+            from transformers.models.auto.processing_auto import (
+                AutoProcessor as AutoImageProcessor,
+            )
             from transformers import AutoModel
 
 # ---------------------------------------------------------------------------
@@ -252,12 +243,20 @@ class VibeCarInspector:
         src, tgt = self._to_work(source), self._to_work(target)
         t = time.perf_counter()
 
+        def fit_to_source(img: np.ndarray) -> np.ndarray:
+            """Force every fallback image into the source geometry."""
+            if img.shape[:2] == src.shape[:2]:
+                return np.ascontiguousarray(img)
+            return np.ascontiguousarray(
+                cv2.resize(img, (src.shape[1], src.shape[0]), interpolation=cv2.INTER_LINEAR)
+            )
+
         gray_s, gray_t = cv2.cvtColor(src, cv2.COLOR_BGR2GRAY), cv2.cvtColor(tgt, cv2.COLOR_BGR2GRAY)
         kp_s, des_s = self._sift.detectAndCompute(gray_s, None)
         kp_t, des_t = self._sift.detectAndCompute(gray_t, None)
 
         result = AlignmentResult(
-            warped=tgt,
+            warped=fit_to_source(tgt),
             matrix=None,
             method="identity",
             keypoints_source=0 if des_s is None else len(kp_s),
@@ -267,7 +266,7 @@ class VibeCarInspector:
         )
 
         if des_s is None or des_t is None or len(des_s) < MIN_MATCHES_AFFINE or len(des_t) < MIN_MATCHES_AFFINE:
-            result.warped = tgt
+            result.warped = fit_to_source(tgt)
             print(f"[align] insufficient keypoints (src={result.keypoints_source}, "
                   f"tgt={result.keypoints_target}) -> identity fallback")
             return result
@@ -572,15 +571,20 @@ class VibeCarInspector:
         """
         times: Dict[str, float] = {}
 
+        # Work on one canonical geometry: the reference image resized by max_side.
+        # This prevents boolean-mask dimension mismatches when before/after images
+        # have different resolutions (the cause of the 500 "558 vs 768" error).
+        src = self._to_work(source)
+
         t0 = time.perf_counter()
-        alignment = self.align(source, target)
+        alignment = self.align(src, target)
         times["alignment"] = time.perf_counter() - t0
 
         car_mask: Optional[np.ndarray] = None
         box: Optional[Tuple[int, int, int, int]] = None
         contour: Optional[np.ndarray] = None
         if yolo is not None and isolate_car:
-            seg = self.segment_car(yolo, source)
+            seg = self.segment_car(yolo, src)
             if seg is None:
                 print("[inspect] aucun véhicule détecté -> analyse plein cadre")
             else:
@@ -588,37 +592,66 @@ class VibeCarInspector:
                 print(f"[inspect] carrosserie isolée : cadre={box}")
 
         t0 = time.perf_counter()
-        if car_mask is not None:
-            src_iso, offset = self._apply_isolation(source, car_mask, box)
-            warped_iso, _ = self._apply_isolation(alignment.warped, car_mask, box)
-            work = warped_iso
-            emb_ref, emb_src = self.embed(src_iso), self.embed(warped_iso)
-        else:
+        try:
+            if car_mask is not None:
+                if car_mask.shape[:2] != src.shape[:2]:
+                    car_mask = cv2.resize(
+                        car_mask, (src.shape[1], src.shape[0]),
+                        interpolation=cv2.INTER_NEAREST,
+                    )
+                src_iso, offset = self._apply_isolation(src, car_mask, box)
+                warped_iso, _ = self._apply_isolation(alignment.warped, car_mask, box)
+                if src_iso.shape != warped_iso.shape:
+                    h_c = min(src_iso.shape[0], warped_iso.shape[0])
+                    w_c = min(src_iso.shape[1], warped_iso.shape[1])
+                    src_iso = src_iso[:h_c, :w_c]
+                    warped_iso = warped_iso[:h_c, :w_c]
+                work = warped_iso
+                emb_ref, emb_src = self.embed(src_iso), self.embed(warped_iso)
+            else:
+                work = alignment.warped
+                offset = (0, 0)
+                emb_ref, emb_src = self.embed(src), self.embed(alignment.warped)
+            times["embedding"] = time.perf_counter() - t0
+
+            t0 = time.perf_counter()
+            heat_crop = self.anomaly_heatmap(
+                emb_ref, emb_src,
+                size=work.shape[:2],
+                distance_floor=similarity_threshold,
+            )
+            mask_bin, regions = self.detect_regions(heat_crop, min_area_px=min_area_px)
+
+            y_off, x_off = offset
+            if offset != (0, 0) and heat_crop.shape[0] > 0 and heat_crop.shape[1] > 0:
+                regions = [AnomalyRegion(x=r.x + x_off, y=r.y + y_off,
+                                         w=r.w, h=r.h, score=r.score, area=r.area)
+                           for r in regions]
+                h_f, w_f = alignment.warped.shape[:2]
+                heat = np.zeros((h_f, w_f), dtype=np.float32)
+                y1 = min(y_off + heat_crop.shape[0], h_f)
+                x1 = min(x_off + heat_crop.shape[1], w_f)
+                if y1 > y_off and x1 > x_off:
+                    heat[y_off:y1, x_off:x1] = heat_crop[:y1-y_off, :x1-x_off]
+                mask = np.zeros((h_f, w_f), dtype=np.uint8)
+                if y1 > y_off and x1 > x_off:
+                    mask[y_off:y1, x_off:x1] = mask_bin[:y1 - y_off, :x1 - x_off]
+            else:
+                heat, mask = heat_crop, mask_bin
+        except Exception as exc:
+            # Defensive fallback: analyze the full aligned frame.
+            print(f"[inspect] isolation failed ({exc}) -> full-frame fallback")
             work = alignment.warped
             offset = (0, 0)
-            emb_ref, emb_src = self.embed(source), self.embed(alignment.warped)
-        times["embedding"] = time.perf_counter() - t0
-
-        t0 = time.perf_counter()
-        heat_crop = self.anomaly_heatmap(
-            emb_ref, emb_src,
-            size=work.shape[:2],
-            distance_floor=similarity_threshold,
-        )
-        mask_bin, regions = self.detect_regions(heat_crop, min_area_px=min_area_px)
-
-        # Re-map crop coordinates to the full frame.
-        y_off, x_off = offset
-        if offset != (0, 0):
-            regions = [AnomalyRegion(x=r.x + x_off, y=r.y + y_off,
-                                     w=r.w, h=r.h, score=r.score, area=r.area)
-                       for r in regions]
-            h_f, w_f = alignment.warped.shape[:2]
-            heat = np.zeros((h_f, w_f), dtype=np.float32)
-            heat[y_off : y_off + heat_crop.shape[0], x_off : x_off + heat_crop.shape[1]] = heat_crop
-            mask = np.zeros((h_f, w_f), dtype=np.uint8)
-            mask[y_off : y_off + heat_crop.shape[0], x_off : x_off + heat_crop.shape[1]] = mask_bin
-        else:
+            emb_ref, emb_src = self.embed(src), self.embed(alignment.warped)
+            times["embedding"] = time.perf_counter() - t0
+            t0 = time.perf_counter()
+            heat_crop = self.anomaly_heatmap(
+                emb_ref, emb_src,
+                size=work.shape[:2],
+                distance_floor=similarity_threshold,
+            )
+            mask_bin, regions = self.detect_regions(heat_crop, min_area_px=min_area_px)
             heat, mask = heat_crop, mask_bin
 
         # Damage attribution: which image actually carries the defect?
@@ -628,7 +661,7 @@ class VibeCarInspector:
         repaired_damages: List[AnomalyRegion] = []
         if regions:
             states, new_damages, existing_damages, repaired_damages = self.classify_damages(
-                source, alignment.warped, regions,
+                src, alignment.warped, regions,
                 ratio_margin=self.classify_ratio,
                 floor=self.classify_floor,
             )
