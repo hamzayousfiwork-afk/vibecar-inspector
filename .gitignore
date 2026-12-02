@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.log
+api_log.txt
+.streamlit/
+.venv/
+datasets/
+test_copy.txt
+extract_cardd.py
+*.zip
+*.jpg
+*.jpeg
+*.png

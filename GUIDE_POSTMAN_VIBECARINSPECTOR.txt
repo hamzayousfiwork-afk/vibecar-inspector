@@ -1,0 +1,294 @@
+================================================================================
+ VIBECARINSPECTOR - GUIDE DE TEST AVEC POSTMAN
+================================================================================
+Date : 02/12/2026
+API  : http://127.0.0.1:8080
+Code : C:\siliad\api.py  (endpoints aux lignes indiquées plus bas)
+
+--------------------------------------------------------------------------------
+1) CE QUI A ÉTÉ CORRIGÉ / AJOUTÉ
+--------------------------------------------------------------------------------
+- Les modèles ne se chargent plus au démarrage du serveur : le endpoint /health
+  répond immédiatement, et le chargement se fait au premier test d'image.
+- Correction du bug d'images de tailles différentes (erreur 500
+  "boolean index did not match ... 558 vs 768") dans pipeline.py :
+  les images sont ramenées à une géométrie commune avant analyse.
+- Les endpoints POST acceptent maintenant du form-data Postman, avec des clés
+  répétables quand vous avez plusieurs photos d'une même face.
+- Les erreurs sont retournées en JSON avec un message clair (400 / 500).
+- requirements.txt contient maintenant fastapi, uvicorn et python-multipart.
+- Un fichier collection Postman est fourni :
+  VibeCarInspector.postman_collection.json
+
+Endpoints disponibles :
+  GET  /                    Informations API
+  GET  /health              État du serveur
+  POST /inspect/compare     1 image AVANT + 1 image APRÈS
+  POST /inspect/multi       4 faces, avec plusieurs images possibles par face
+  POST /inspect/multi-arrays Listes répétées before_images / after_images
+
+-------------------------------
+2) INSTALLER / LANCER L'API
+-------------------------------
+Dans un terminal PowerShell :
+
+  cd C:\siliad
+  python -m pip install -r requirements.txt
+  python -m uvicorn api:app --host 127.0.0.1 --port 8080
+
+Vous devez voir :
+  INFO:     Uvicorn running on http://127.0.0.1:8080
+
+Vérification rapide dans le navigateur :
+  http://127.0.0.1:8080/docs   (Swagger UI, facultatif)
+  http://127.0.0.1:8080/health
+
+Note : au tout premier test d'image, DINOv2 peut prendre 20 à 60 secondes
+à se charger. C'est normal. Les tests suivants sont plus rapides.
+
+--------------------------------------------------------------------------------
+3) POSTMAN WEB ou POSTMAN DESKTOP
+--------------------------------------------------------------------------------
+Important : avec Postman Web, localhost nécessite le "Postman Agent" installé
+et démarré (en haut à droite de l'interface). Sinon, utilisez Postman Desktop,
+plus simple pour tester une API locale.
+
+Option A - Importer la collection fournie (recommandé) :
+  1. Ouvrez Postman.
+  2. Cliquez sur Import.
+  3. Sélectionnez :
+     C:\siliad\VibeCarInspector.postman_collection.json
+  4. La collection "VibeCarInspector" apparaît avec 4 requêtes prêtes.
+
+Option B - Créer la requête manuellement :
+  1. New > HTTP Request.
+  2. Choisissez la méthode (GET ou POST).
+  3. Entrez l'URL.
+  4. Pour les POST : Body > form-data.
+  5. Remplissez les clés comme indiqué ci-dessous.
+
+--------------------------------------------------------------------------------
+4) TEST 1 - VÉRIFIER QUE L'API EST EN LIGNE
+--------------------------------------------------------------------------------
+Requête :
+  Méthode : GET
+  URL     : http://127.0.0.1:8080/health
+
+Réponse attendue (200 OK) :
+  {
+    "status": "healthy",
+    "models_loaded": false,
+    "yolo_loaded": false
+  }
+
+"models_loaded": false est normal tant que vous n'avez pas encore envoyé d'image.
+
+--------------------------------------------------------------------------------
+5) TEST 2 - COMPARER 1 IMAGE AVANT ET 1 IMAGE APRÈS
+--------------------------------------------------------------------------------
+Requête :
+  Méthode : POST
+  URL     : http://127.0.0.1:8080/inspect/compare
+  Body    : form-data
+
+Tableau à remplir dans Postman :
+
+  KEY                   TYPE     VALUE
+  --------------------  -------  ---------------------------------------------
+  before                File     votre photo AVANT (ex: before_front.jpg)
+  after                 File     votre photo APRÈS (ex: after_front.jpg)
+  similarity_threshold  Text     0.35
+  min_anomaly_area      Text     120
+  isolate_car           Text     true
+
+Cliquez sur Send.
+
+Réponse attendue (extrait) :
+  {
+    "damage_detected": true,
+    "summary": {
+      "new_damages": 1,
+      "existing_damages": 0,
+      "repaired_damages": 0,
+      "total_regions": 1,
+      "damage_delta": 1
+    },
+    "alignment": { "method": "identity", "matches": 0, "inliers": 0 },
+    "car_detected": true,
+    "regions": [
+      {
+        "bbox": { "x": 120, "y": 80, "w": 45, "h": 35 },
+        "area_px": 1575,
+        "score": 0.82,
+        "status": "new"
+      }
+    ]
+  }
+
+Lecture du résultat :
+  damage_detected = true  -> au moins un nouveau dommage après allocation.
+  status "new"           -> dommage apparu après.
+  status "existing"      -> dommage déjà présent avant.
+  status "repaired"      -> dommage présent avant, absent après.
+  status "noise"         -> variation négligeable (lumière/alignement).
+
+--------------------------------------------------------------------------------
+6) TEST 3 - PLUSIEURS FACES + PLUSIEURS IMAGES PAR FACE (VOTRE CAS)
+--------------------------------------------------------------------------------
+Endpoint recommandé pour une même voiture photographiée sous plusieurs angles :
+  POST http://127.0.0.1:8080/inspect/multi
+  Body > form-data
+
+Règle importante : dans Postman, pour envoyer PLUSIEURS images sur une même face,
+vous devez RÉPÉTER la même clé. Exemple : deux photos de l'avant = deux lignes
+avec la clé "before_front".
+
+Tableau minimal (4 faces, 1 photo par face) :
+
+  KEY             TYPE  VALUE
+  --------------  ----  -------------------------------------------------
+  vehicle_id      Text  CAR-001
+  before_front    File  C:\siliad\before_front.jpg
+  before_back     File  C:\siliad\before_back.jpg
+  before_left     File  C:\siliad\before_left.jpg
+  before_right    File  C:\siliad\before_right.jpg
+  after_front     File  C:\siliad\after_front.jpg
+  after_back      File  C:\siliad\after_back.jpg
+  after_left      File  C:\siliad\after_left.jpg
+  after_right     File  C:\siliad\after_right.jpg
+  isolate_car     Text  true
+
+Pour ajouter une 2e photo de la face avant, ajoutez simplement une deuxième
+ligne "before_front" et une deuxième ligne "after_front" :
+
+  KEY             TYPE  VALUE
+  --------------  ----  -------------------------------------------------
+  before_front    File  C:\siliad\before_front.jpg
+  before_front    File  C:\siliad\before_front_2.jpg
+  after_front     File  C:\siliad\after_front.jpg
+  after_front     File  C:\siliad\after_front_2.jpg
+
+Les images sont comparées par paire dans l'ordre : 1re avant avec 1re après,
+2e avant avec 2e après, etc.
+
+Réponse attendue (extrait) :
+  {
+    "vehicle_id": "CAR-001",
+    "damage_detected": true,
+    "pairs_checked": 4,
+    "faces_checked": 4,
+    "summary": {
+      "new_damages": 2,
+      "existing_damages": 1,
+      "repaired_damages": 0,
+      "total_regions": 3
+    },
+    "details": [
+      {
+        "face": "front",
+        "pair_index": 1,
+        "before_filename": "before_front.jpg",
+        "after_filename": "after_front.jpg",
+        "damage_detected": true,
+        "summary": { "...": "..." },
+        "regions": [ ]
+      }
+    ]
+  }
+
+Le verdict global "damage_detected" est true dès qu'au moins une face
+ou une paire contient un nouveau dommage.
+
+--------------------------------------------------------------------------------
+7) TEST 4 - LISTES RÉPÉTÉES SIMPLES (ALTERNATIVE)
+--------------------------------------------------------------------------------
+Si vous ne voulez pas vous soucier des noms de faces :
+
+  POST http://127.0.0.1:8080/inspect/multi-arrays
+  Body > form-data
+
+  KEY             TYPE  VALUE
+  --------------  ----  -------------------------------------------------
+  before_images   File  avant_1.jpg
+  before_images   File  avant_2.jpg
+  before_images   File  avant_3.jpg
+  after_images    File  après_1.jpg
+  after_images    File  après_2.jpg
+  after_images    File  après_3.jpg
+  faces           Text  front,back,left
+  isolate_car     Text  true
+
+Les labels dans "faces" sont appliqués dans l'ordre, puis recyclés s'il y a
+plus d'images que de labels.
+
+--------------------------------------------------------------------------------
+8) PARAMÈTRES UTILES
+--------------------------------------------------------------------------------
+  similarity_threshold (0.0 à 1.0, défaut 0.35)
+      Plus la valeur est haute, plus l'API ignore les petites différences.
+      Utilisez 0.25 si vous voulez détecter de fines rayures.
+      Utilisez 0.50 si vous voulez seulement les dommages importants.
+
+  min_anomaly_area (défaut 120 px)
+      Augmentez (ex: 400) pour supprimer le bruit.
+      Diminuez (ex: 60) pour détecter de petites zones.
+
+  isolate_car (true/false, défaut true)
+      true  : YOLO isole la voiture et supprime le fond.
+      false : analyse plein cadre, utile si YOLO ne détecte pas le véhicule.
+
+--------------------------------------------------------------------------------
+9) ERREURS FRÉQUENTES
+--------------------------------------------------------------------------------
+- 404 / page blanche :
+  Le serveur n'est pas lancé. Relancez la commande du paragraphe 2.
+
+- Postman Web dit "Could not send request" :
+  Installez le Postman Agent ou utilisez Postman Desktop.
+
+- 400 "Aucune paire d'images valide reçue" :
+  Vous avez oublié d'ajouter un fichier dans une clé File, ou vous avez
+  envoyé uniquement before_* sans after_* correspondant.
+
+- 400 "Impossible de décoder l'image" :
+  Le fichier n'est pas une image lisible (JPG/PNG/WEBP recommandés).
+
+- 422 Unprocessable Entity :
+  Une valeur numérique est invalide (par exemple similarity_threshold=abc)
+  ou un champ obligatoire manque pour /inspect/compare.
+
+- 500 avec "boolean index did not match" :
+  Ancien bug de tailles d'images, corrigé dans pipeline.py. Si cela revient,
+  redémarrez l'API pour recharger le code, puis réessayez avec
+  isolate_car=false.
+
+- 500 avec "Poids YOLO introuvables" :
+  Le fichier ~/.cache/vibecar/yolov8n-seg.pt manque. Mettez
+  isolate_car=false dans le form-data, ou placez le fichier à cet emplacement.
+
+--------------------------------------------------------------------------------
+10) OÙ SONT LES ENDPOINTS DANS LE CODE
+--------------------------------------------------------------------------------
+C:\siliad\api.py :
+  ligne 235 : @app.get("/")
+  ligne 245 : @app.get("/health")
+  ligne 254 : @app.post("/inspect/compare")
+  ligne 268 : @app.post("/inspect/multi")
+  ligne 317 : @app.post("/inspect/multi-arrays")
+
+(Vérifiez avec : findstr /N "@app." C:\siliad\api.py)
+
+--------------------------------------------------------------------------------
+11) EXEMPLE DE SÉQUENCE COMPLÈTE POUR VOTRE PARTENAIRE
+--------------------------------------------------------------------------------
+1. Lancer l'API.
+2. Importer VibeCarInspector.postman_collection.json dans Postman.
+3. Envoyer GET Health -> doit répondre 200.
+4. Ouvrir "Multi - 4 faces voiture (clés répétables)".
+5. Remplacer les 8 fichiers par les photos de la même voiture :
+   avant = état avant allocation, après = état après allocation.
+6. Send.
+7. Regarder "damage_detected" dans la réponse.
+8. Ouvrir details[] pour voir quelle face contient le dommage.
+
+FIN DU GUIDE
